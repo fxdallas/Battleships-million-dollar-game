@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BATTLESHIPS</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+
+body{
+  background:#080c08;
+  color:#00ff41;
+  font-family:'Courier New',Courier,monospace;
+  min-height:100vh;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  padding:20px 10px 40px;
+  overflow-x:hidden;
+}
+
+/* scanline overlay */
+body::after{
+  content:'';
+  position:fixed;top:0;left:0;right:0;bottom:0;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.06) 2px,rgba(0,0,0,0.06) 4px);
+  pointer-events:none;z-index:999;
+}
+
+h1{
+  font-size:clamp(1.4em,4vw,2.2em);
+  letter-spacing:0.5em;
+  text-align:center;
+  margin-bottom:4px;
+  text-shadow:0 0 14px #00ff41,0 0 28px #00aa20;
+}
+
+.subtitle{
+  font-size:0.7em;
+  color:#006600;
+  letter-spacing:0.3em;
+  margin-bottom:12px;
+  text-align:center;
+}
+
+#status-bar{
+  min-height:1.6em;
+  font-size:0.95em;
+  text-align:center;
+  padding:4px 12px;
+  color:#ffff55;
+  border:1px solid #333;
+  background:#0a0e0a;
+  margin-bottom:6px;
+  width:100%;
+  max-width:900px;
+}
+
+#turn-indicator{
+  min-height:1.4em;
+  font-size:0.8em;
+  text-align:center;
+  letter-spacing:0.3em;
+  margin-bottom:12px;
+  font-weight:bold;
+}
+
+/* ---- GRIDS ---- */
+.game-area{
+  display:flex;
+  gap:30px;
+  flex-wrap:wrap;
+  justify-content:center;
+  width:100%;
+  max-width:960px;
+}
+
+.board-section{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+}
+
+.board-label{
+  font-size:0.85em;
+  margin-bottom:8px;
+  letter-spacing:0.25em;
+  color:#00cc33;
+}
+
+.grid-wrap{border:1px solid #1a441a;}
+
+.grid-header{display:flex;}
+
+.corner-cell{
+  width:28px;height:24px;
+  border:1px solid #0d1f0d;
+  background:#060d06;
+}
+
+.col-lbl{
+  width:44px;height:24px;
+  border:1px solid #0d1f0d;
+  background:#060d06;
+  color:#005500;
+  font-size:0.72em;
+  display:flex;align-items:center;justify-content:center;
+}
+
+.grid-row{display:flex;}
+
+.row-lbl{
+  width:28px;height:38px;
+  border:1px solid #0d1f0d;
+  background:#060d06;
+  color:#005500;
+  font-size:0.72em;
+  display:flex;align-items:center;justify-content:center;
+}
+
+.cell{
+  width:44px;height:38px;
+  border:1px solid #0d1f0d;
+  display:flex;align-items:center;justify-content:center;
+  font-size:0.82em;
+  user-select:none;
+  background:#050d05;
+  transition:background 0.08s;
+  cursor:default;
+}
+
+/* Player board states */
+.pc-empty{color:#0d2a0d;}
+.pc-ship {background:#03120a;color:#00ff41;}
+.pc-hit  {background:#1a0003;color:#ff3333;}
+.pc-miss {background:#00041a;color:#3366ff;}
+.pc-sunk {background:#1a0003;color:#ff0000;text-shadow:0 0 6px #ff0000;}
+
+/* AI board states */
+.ac{cursor:crosshair;}
+.ac:hover:not(.ac-fired):not(.ac-off)  {background:#012601;color:#00ff41;}
+.ac-hit  {background:#1a0003;color:#ff3333;cursor:default;}
+.ac-miss {background:#00041a;color:#3366ff;cursor:default;}
+.ac-sunk {background:#1a0003;color:#ff0000;text-shadow:0 0 6px #ff0000;cursor:default;}
+.ac-fired{cursor:default;}
+.ac-off  {cursor:not-allowed;opacity:0.7;}
+.ac-reveal{color:#444400;background:#0d0d00;cursor:default;}
+
+/* Drag-and-drop preview */
+.cell.pre-ok  {background:#012601 !important;color:#00ff41 !important;}
+.cell.pre-bad {background:#160003 !important;color:#ff3333 !important;}
+
+/* ---- PLACEMENT PANEL ---- */
+#placement-panel{
+  width:100%;max-width:900px;
+  margin:16px 0 10px;
+}
+
+#placement-panel h3{
+  text-align:center;
+  color:#00aa20;
+  letter-spacing:0.3em;
+  margin-bottom:12px;
+  font-size:0.85em;
+}
+
+.ships-row{
+  display:flex;
+  flex-wrap:wrap;
+  gap:16px;
+  justify-content:center;
+  margin-bottom:10px;
+}
+
+.ship-card{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:5px;
+}
+
+.ship-card label{
+  font-size:0.68em;
+  color:#007700;
+  letter-spacing:0.1em;
+}
+
+.ship-drag{
+  display:flex;
+  cursor:grab;
+  border:1px solid #00aa20;
+  background:#011501;
+  padding:2px;
+  touch-action:none;
+}
+
+.ship-drag:active{cursor:grabbing;}
+
+.ship-drag.vertical{flex-direction:column;}
+
+.ship-drag.placed{
+  opacity:0.25;
+  cursor:not-allowed;
+  pointer-events:none;
+  border-color:#333;
+}
+
+.ship-seg{
+  width:42px;height:34px;
+  border:1px solid #003a00;
+  display:flex;align-items:center;justify-content:center;
+  font-size:0.8em;
+  color:#00ff41;
+  pointer-events:none;
+}
+
+.rot-hint{
+  font-size:0.6em;
+  color:#004400;
+  letter-spacing:0.1em;
+}
+
+/* ---- BUTTONS ---- */
+#btn-area{
+  display:flex;
+  gap:12px;
+  flex-wrap:wrap;
+  justify-content:center;
+  margin:14px 0 6px;
+  width:100%;max-width:900px;
+}
+
+.btn{
+  background:#011501;
+  border:1px solid #00aa20;
+  color:#00cc33;
+  font-family:'Courier New',Courier,monospace;
+  font-size:0.85em;
+  padding:9px 20px;
+  cursor:pointer;
+  letter-spacing:0.15em;
+  text-transform:uppercase;
+  transition:background 0.1s,color 0.1s;
+}
+
+.btn:hover:not(:disabled){background:#00aa20;color:#000;}
+.btn:disabled{opacity:0.3;cursor:not-allowed;}
+.btn.btn-primary{border-color:#00ff41;color:#00ff41;}
+.btn.btn-primary:hover:not(:disabled){background:#00ff41;color:#000;}
+
+/* ---- LEGEND ---- */
+.legend{
+  font-size:0.65em;
+  color:#444;
+  margin-top:7px;
+  text-align:center;
+  line-height:1.8;
+}
+.legend span{margin:0 5px;}
+
+/* ---- SHIPS REMAINING ---- */
+.fleet-status{
+  font-size:0.7em;
+  color:#006600;
+  margin-top:6px;
+  text-align:center;
+  min-height:1.2em;
+}
+
+/* ---- END SCREEN ---- */
+#end-screen{
+  display:none;
+  position:fixed;top:0;left:0;right:0;bottom:0;
+  background:rgba(0,0,0,0.88);
+  z-index:100;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:24px;
+  padding:20px;
+}
+#end-screen.show{display:flex;}
+
+#end-title{
+  font-size:clamp(2em,8vw,4em);
+  letter-spacing:0.6em;
+  text-shadow:0 0 30px currentColor;
+  text-align:center;
+}
+#end-title.win{color:#00ff41;}
+#end-title.lose{color:#ff3333;}
+
+#end-stats{
+  font-size:0.85em;
+  color:#888;
+  text-align:center;
+  line-height:2;
+}
+
+#end-sub{
+  font-size:1em;
+  text-align:center;
+  letter-spacing:0.1em;
+}
+#end-sub.win{color:#00cc33;}
+#end-sub.lose{color:#cc2200;}
+
+/* scrollbar styling */
+::-webkit-scrollbar{width:6px;}
+::-webkit-scrollbar-track{background:#080c08;}
+::-webkit-scrollbar-thumb{background:#004400;border-radius:3px;}
+</style>
+</head>
+<body>
+
+<h1>&#9875; BATTLESHIPS &#9875;</h1>
+<div class="subtitle">-- NAVAL COMBAT SIMULATOR --</div>
+
+<div id="status-bar">Place your ships on your grid below.</div>
+<div id="turn-indicator"></div>
+
+<div id="placement-panel">
+  <h3>-- YOUR FLEET --</h3>
+  <div class="ships-row" id="ships-row"></div>
+  <div style="font-size:0.68em;color:#004400;text-align:center;">
+    Click a ship to rotate &nbsp;|&nbsp; Drag onto your grid to place
+  </div>
+</div>
+
+<div id="btn-area">
+  <button class="btn" id="btn-rand">Random Placement</button>
+  <button class="btn" id="btn-reset">Reset Ships</button>
+  <button class="btn btn-primary" id="btn-start" disabled>[ Start Game ]</button>
+</div>
+
+<div class="game-area">
+  <div class="board-section">
+    <div class="board-label">[ YOUR WATERS ]</div>
+    <div id="pgrid"></div>
+    <div class="fleet-status" id="p-fleet-status"></div>
+    <div class="legend">
+      <span style="color:#00ff41">[S]&nbsp;Ship</span>
+      <span style="color:#ff3333">[X]&nbsp;Hit</span>
+      <span style="color:#3366ff">[O]&nbsp;Miss</span>
+      <span style="color:#ff0000">[#]&nbsp;Sunk</span>
+    </div>
+  </div>
+  <div class="board-section">
+    <div class="board-label">[ ENEMY WATERS ]</div>
+    <div id="agrid"></div>
+    <div class="fleet-status" id="a-fleet-status"></div>
+    <div class="legend">
+      <span style="color:#ff3333">[X]&nbsp;Hit</span>
+      <span style="color:#3366ff">[O]&nbsp;Miss</span>
+      <span style="color:#ff0000">[#]&nbsp;Sunk</span>
+    </div>
+  </div>
+</div>
+
+<div id="end-screen">
+  <div id="end-title">VICTORY</div>
+  <div id="end-sub"></div>
+  <div id="end-stats"></div>
+  <button class="btn btn-primary" id="btn-again">[ PLAY AGAIN ]</button>
+</div>
+
+<script>
+'use strict';
+
+// ───────────────────────────────────────────────
+// CONSTANTS
+// ───────────────────────────────────────────────
+const SZ = 10;
+const COLS = ['A','B','C','D','E','F','G','H','I','J'];
+
+const FLEET = [
+  { id:'carrier',    name:'Carrier',    len:5 },
+  { id:'battleship', name:'Battleship', len:4 },
+  { id:'cruiser',    name:'Cruiser',    len:3 },
+  { id:'submarine',  name:'Submarine',  len:3 },
+  { id:'destroyer',  name:'Destroyer',  len:2 },
+];
+
+const EMPTY=0, SHIP=1, HIT=2, MISS=3, SUNK=4;
+
+// ───────────────────────────────────────────────
+// STATE
+// ───────────────────────────────────────────────
+let pb, ab;          // player board, ai board: SZ×SZ arrays
+let pShips, aShips;  // arrays of placed ship objects
+let placedIds;       // Set of placed ship IDs
+let rotations;       // { id: boolean } true=vertical
+let gameOn, playerTurn, gameOver;
+
+// drag state
+let dragging = null; // { id, len, vertical }
+let dragAnchor = 0;
+
+// AI hunt/target state
+let aiFired, aiMode, aiQueue, aiHitStack;
+
+// shot counters
+let playerShots, playerHits, aiShots, aiHitsCount;
+
+function freshBoard() {
+  return Array.from({length:SZ}, () => new Array(SZ).fill(EMPTY));
+}
+
+function initState() {
+  pb = freshBoard(); ab = freshBoard();
+  pShips = []; aShips = [];
+  placedIds = new Set();
+  rotations = {};
+  FLEET.forEach(s => rotations[s.id] = false);
+  gameOn = false; playerTurn = true; gameOver = false;
+  aiFired = new Set(); aiMode = 'hunt'; aiQueue = []; aiHitStack = [];
+  playerShots = 0; playerHits = 0; aiShots = 0; aiHitsCount = 0;
+}
+
+// ───────────────────────────────────────────────
+// GRID DOM BUILDERS
+// ───────────────────────────────────────────────
+function buildGrid(containerId, isPlayer) {
+  const con = document.getElementById(containerId);
+  con.innerHTML = '';
+  const wrap = document.createElement('div');
+  wrap.className = 'grid-wrap';
+
+  // header row
+  const hdr = document.createElement('div');
+  hdr.className = 'grid-header';
+  const corner = document.createElement('div');
+  corner.className = 'corner-cell';
+  hdr.appendChild(corner);
+  for (let c = 0; c < SZ; c++) {
+    const lbl = document.createElement('div');
+    lbl.className = 'col-lbl';
+    lbl.textContent = COLS[c];
+    hdr.appendChild(lbl);
+  }
+  wrap.appendChild(hdr);
+
+  // data rows
+  for (let r = 0; r < SZ; r++) {
+    const row = document.createElement('div');
+    row.className = 'grid-row';
+    const rlbl = document.createElement('div');
+    rlbl.className = 'row-lbl';
+    rlbl.textContent = r + 1;
+    row.appendChild(rlbl);
+
+    for (let c = 0; c < SZ; c++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell ' + (isPlayer ? 'pc-empty' : 'ac ac-off');
+      cell.dataset.r = r; cell.dataset.c = c;
+
+      if (isPlayer) {
+        cell.addEventListener('dragover', onDragOver);
+        cell.addEventListener('drop', onDrop);
+      } else {
+        cell.addEventListener('click', onFireCell);
+      }
+      row.appendChild(cell);
+    }
+    wrap.appendChild(row);
+  }
+
+  // leave detection on wrapper
+  if (isPlayer) {
+    wrap.addEventListener('dragleave', e => {
+      if (!wrap.contains(e.relatedTarget)) clearPreview();
+    });
+  }
+
+  con.appendChild(wrap);
+}
+
+function pcell(r, c) {
+  return document.querySelector(`#pgrid [data-r="${r}"][data-c="${c}"]`);
+}
+function acell(r, c) {
+  return document.querySelector(`#agrid [data-r="${r}"][data-c="${c}"]`);
+}
+
+// ───────────────────────────────────────────────
+// BOARD RENDERERS
+// ───────────────────────────────────────────────
+function renderPlayer() {
+  for (let r = 0; r < SZ; r++) for (let c = 0; c < SZ; c++) {
+    const el = pcell(r, c);
+    if (!el) continue;
+    el.className = 'cell';
+    switch (pb[r][c]) {
+      case EMPTY: el.className += ' pc-empty'; el.textContent = '·'; break;
+      case SHIP:  el.className += ' pc-ship';  el.textContent = '[S]'; break;
+      case HIT:   el.className += ' pc-hit';   el.textContent = '[X]'; break;
+      case MISS:  el.className += ' pc-miss';  el.textContent = '[O]'; break;
+      case SUNK:  el.className += ' pc-sunk';  el.textContent = '[#]'; break;
+    }
+  }
+}
+
+function renderAI(revealAll) {
+  for (let r = 0; r < SZ; r++) for (let c = 0; c < SZ; c++) {
+    const el = acell(r, c);
+    if (!el) continue;
+    const s = ab[r][c];
+    el.className = 'cell ac';
+
+    if (s === HIT)  { el.className += ' ac-hit ac-fired';  el.textContent = '[X]'; }
+    else if (s === MISS) { el.className += ' ac-miss ac-fired'; el.textContent = '[O]'; }
+    else if (s === SUNK) { el.className += ' ac-sunk ac-fired'; el.textContent = '[#]'; }
+    else if (revealAll && s === SHIP) { el.className += ' ac-reveal'; el.textContent = '[S]'; }
+    else {
+      el.textContent = '·';
+      if (!gameOn || !playerTurn || gameOver) el.className += ' ac-off';
+    }
+  }
+}
+
+// ───────────────────────────────────────────────
+// FLEET STATUS LABELS
+// ───────────────────────────────────────────────
+function updateFleetStatus() {
+  const alive = arr => arr.filter(s => !s.sunk).length;
+  const sunk  = arr => arr.filter(s =>  s.sunk).length;
+  const pEl = document.getElementById('p-fleet-status');
+  const aEl = document.getElementById('a-fleet-status');
+
+  if (gameOn) {
+    pEl.textContent = `Ships: ${alive(pShips)} afloat, ${sunk(pShips)} sunk`;
+    aEl.textContent = `Enemy: ${alive(aShips)} afloat, ${sunk(aShips)} sunk`;
+  } else {
+    const placed = placedIds.size;
+    const total  = FLEET.length;
+    pEl.textContent = `Placed: ${placed} / ${total}`;
+    aEl.textContent = '';
+  }
+}
+
+// ───────────────────────────────────────────────
+// SHIP PLACEMENT PANEL
+// ───────────────────────────────────────────────
+function buildPanel() {
+  const row = document.getElementById('ships-row');
+  row.innerHTML = '';
+
+  FLEET.forEach(ship => {
+    const card = document.createElement('div');
+    card.className = 'ship-card';
+
+    const lbl = document.createElement('label');
+    lbl.textContent = ship.name + ' (' + ship.len + ')';
+    card.appendChild(lbl);
+
+    const drag = document.createElement('div');
+    drag.className = 'ship-drag' + (rotations[ship.id] ? ' vertical' : '');
+    drag.id = 'sd-' + ship.id;
+    drag.draggable = true;
+    drag.dataset.sid = ship.id;
+    if (placedIds.has(ship.id)) drag.classList.add('placed');
+
+    for (let i = 0; i < ship.len; i++) {
+      const seg = document.createElement('div');
+      seg.className = 'ship-seg';
+      seg.dataset.idx = i;
+      seg.textContent = '[S]';
+      // track which segment is grabbed
+      seg.addEventListener('mousedown', () => { dragAnchor = i; });
+      drag.appendChild(seg);
+    }
+
+    // click to rotate
+    drag.addEventListener('click', () => {
+      if (placedIds.has(ship.id)) return;
+      rotations[ship.id] = !rotations[ship.id];
+      drag.classList.toggle('vertical', rotations[ship.id]);
+      document.getElementById('rh-' + ship.id).textContent =
+        rotations[ship.id] ? '↕ vertical' : '↔ horizontal';
+    });
+
+    drag.addEventListener('dragstart', e => {
+      if (placedIds.has(ship.id)) { e.preventDefault(); return; }
+      dragging = { id: ship.id, len: ship.len, vertical: rotations[ship.id] };
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', ship.id);
+    });
+    drag.addEventListener('dragend', () => {
+      dragging = null;
+      clearPreview();
+    });
+
+    card.appendChild(drag);
+
+    const hint = document.createElement('div');
+    hint.className = 'rot-hint';
+    hint.id = 'rh-' + ship.id;
+    hint.textContent = rotations[ship.id] ? '↕ vertical' : '↔ horizontal';
+    card.appendChild(hint);
+
+    row.appendChild(card);
+  });
+}
+
+// ───────────────────────────────────────────────
+// DRAG AND DROP
+// ───────────────────────────────────────────────
+function clearPreview() {
+  document.querySelectorAll('#pgrid .cell.pre-ok, #pgrid .cell.pre-bad').forEach(el => {
+    el.classList.remove('pre-ok', 'pre-bad');
+  });
+  renderPlayer();
+}
+
+function previewCells(r, c) {
+  if (!dragging) return [];
+  const cells = [];
+  for (let i = 0; i < dragging.len; i++) {
+    cells.push({
+      r: dragging.vertical ? r - dragAnchor + i : r,
+      c: dragging.vertical ? c : c - dragAnchor + i
+    });
+  }
+  return cells;
+}
+
+function isValidDrop(cells) {
+  for (const {r, c} of cells) {
+    if (r < 0 || r >= SZ || c < 0 || c >= SZ) return false;
+    if (pb[r][c] !== EMPTY) return false;
+  }
+  return true;
+}
+
+function onDragOver(e) {
+  e.preventDefault();
+  if (!dragging) return;
+  const r = +e.currentTarget.dataset.r;
+  const c = +e.currentTarget.dataset.c;
+  const cells = previewCells(r, c);
+  const ok = isValidDrop(cells);
+
+  // clear old preview before applying new
+  document.querySelectorAll('#pgrid .cell.pre-ok, #pgrid .cell.pre-bad').forEach(el => {
+    el.classList.remove('pre-ok','pre-bad');
+    const pr = +el.dataset.r, pc2 = +el.dataset.c;
+    if (pb[pr][pc2] === EMPTY) el.textContent = '·';
+  });
+
+  cells.forEach(({r: rr, c: cc}) => {
+    if (rr < 0 || rr >= SZ || cc < 0 || cc >= SZ) return;
+    const el = pcell(rr, cc);
+    if (!el) return;
+    el.classList.add(ok ? 'pre-ok' : 'pre-bad');
+    el.textContent = ok ? '[S]' : '[!]';
+  });
+
+  e.dataTransfer.dropEffect = 'move';
+}
+
+function onDrop(e) {
+  e.preventDefault();
+  if (!dragging) return;
+  const r = +e.currentTarget.dataset.r;
+  const c = +e.currentTarget.dataset.c;
+  const cells = previewCells(r, c);
+  if (!isValidDrop(cells)) { clearPreview(); return; }
+
+  const ship = FLEET.find(s => s.id === dragging.id);
+  const placed = {
+    id: ship.id, name: ship.name, len: ship.len,
+    cells: cells.map(x => ({...x})),
+    hits: 0, sunk: false
+  };
+  cells.forEach(({r:rr, c:cc}) => pb[rr][cc] = SHIP);
+  pShips.push(placed);
+  placedIds.add(ship.id);
+
+  dragging = null;
+  renderPlayer();
+  buildPanel();
+  updateFleetStatus();
+  checkStartBtn();
+}
+
+// ───────────────────────────────────────────────
+// RANDOM PLACEMENT
+// ───────────────────────────────────────────────
+function randomFill(board) {
+  const placed = [];
+  for (const ship of FLEET) {
+    let ok = false, tries = 0;
+    while (!ok && tries++ < 2000) {
+      const vert = Math.random() < 0.5;
+      const r = Math.floor(Math.random() * SZ);
+      const c = Math.floor(Math.random() * SZ);
+      const cells = [];
+      let valid = true;
+      for (let i = 0; i < ship.len; i++) {
+        const rr = vert ? r + i : r;
+        const cc = vert ? c : c + i;
+        if (rr >= SZ || cc >= SZ || board[rr][cc] !== EMPTY) { valid = false; break; }
+        cells.push({r: rr, c: cc});
+      }
+      if (valid) {
+        cells.forEach(({r:rr,c:cc}) => board[rr][cc] = SHIP);
+        placed.push({ id:ship.id, name:ship.name, len:ship.len,
+          cells: cells.map(x=>({...x})), hits:0, sunk:false });
+        ok = true;
+      }
+    }
+  }
+  return placed;
+}
+
+function doRandomPlayer() {
+  pb = freshBoard();
+  placedIds = new Set();
+  pShips = randomFill(pb);
+  pShips.forEach(s => placedIds.add(s.id));
+  renderPlayer();
+  buildPanel();
+  updateFleetStatus();
+  checkStartBtn();
+}
+
+function doResetPlayer() {
+  pb = freshBoard();
+  placedIds = new Set();
+  pShips = [];
+  renderPlayer();
+  buildPanel();
+  updateFleetStatus();
+  checkStartBtn();
+}
+
+function checkStartBtn() {
+  document.getElementById('btn-start').disabled = placedIds.size < FLEET.length;
+}
+
+// ───────────────────────────────────────────────
+// START GAME
+// ───────────────────────────────────────────────
+function startGame() {
+  ab = freshBoard();
+  aShips = randomFill(ab);
+
+  gameOn = true; playerTurn = true; gameOver = false;
+
+  document.getElementById('placement-panel').style.display = 'none';
+  document.getElementById('btn-area').style.display = 'none';
+
+  setStatus('Your turn — click a cell on the enemy grid to fire!');
+  setTurn('YOUR TURN', '#00ff41');
+  updateFleetStatus();
+  renderPlayer();
+  renderAI(false);
+}
+
+// ───────────────────────────────────────────────
+// FIRING
+// ───────────────────────────────────────────────
+function onFireCell(e) {
+  if (!gameOn || !playerTurn || gameOver) return;
+  const r = +e.currentTarget.dataset.r;
+  const c = +e.currentTarget.dataset.c;
+  const state = ab[r][c];
+  if (state === HIT || state === MISS || state === SUNK) return;
+
+  playerShots++;
+  const wasShip = (state === SHIP);
+  ab[r][c] = wasShip ? HIT : MISS;
+
+  let msg = '';
+  if (wasShip) {
+    playerHits++;
+    const ship = aShips.find(s => s.cells.some(x => x.r===r && x.c===c));
+    if (ship) {
+      ship.hits++;
+      if (ship.hits >= ship.len) {
+        ship.sunk = true;
+        ship.cells.forEach(({r:rr,c:cc}) => ab[rr][cc] = SUNK);
+        msg = `Direct hit! Enemy ${ship.name} has been sunk! `;
+      } else {
+        msg = 'Hit! ';
+      }
+    }
+  } else {
+    msg = 'Miss. ';
+  }
+
+  renderAI(false);
+  updateFleetStatus();
+
+  if (aShips.every(s => s.sunk)) { endGame(true); return; }
+
+  playerTurn = false;
+  setStatus(msg + 'Enemy is calculating...');
+  setTurn('ENEMY TURN', '#ff3333');
+  renderAI(false); // disable clicks
+
+  setTimeout(aiTurn, 700 + Math.random() * 600);
+}
+
+// ───────────────────────────────────────────────
+// AI LOGIC  (hunt / target)
+// ───────────────────────────────────────────────
+function aiTurn() {
+  if (gameOver) return;
+
+  let r, c;
+
+  // target mode: work through queued adjacent cells
+  while (aiMode === 'target' && aiQueue.length > 0) {
+    const cand = aiQueue.shift();
+    if (!aiFired.has(key(cand.r, cand.c))) { r = cand.r; c = cand.c; break; }
+  }
+
+  // fall back to hunt
+  if (r === undefined) {
+    aiMode = 'hunt';
+    aiQueue = [];
+    // checkerboard parity hunt for efficiency
+    const unfired = [];
+    for (let rr = 0; rr < SZ; rr++) for (let cc = 0; cc < SZ; cc++) {
+      if (!aiFired.has(key(rr, cc))) unfired.push({r:rr, c:cc});
+    }
+    if (!unfired.length) return;
+    const pick = unfired[Math.floor(Math.random() * unfired.length)];
+    r = pick.r; c = pick.c;
+  }
+
+  aiFired.add(key(r, c));
+  aiShots++;
+
+  const wasShip = (pb[r][c] === SHIP);
+  pb[r][c] = wasShip ? HIT : MISS;
+
+  let msg = '';
+  if (wasShip) {
+    aiHitsCount++;
+    const ship = pShips.find(s => s.cells.some(x => x.r===r && x.c===c));
+    if (ship) {
+      ship.hits++;
+      if (ship.hits >= ship.len) {
+        ship.sunk = true;
+        ship.cells.forEach(({r:rr,c:cc}) => pb[rr][cc] = SUNK);
+        msg = `Enemy sank your ${ship.name}! `;
+        aiMode = 'hunt';
+        aiQueue = [];
+        aiHitStack = [];
+      } else {
+        msg = `Enemy hit your ${ship.name}! `;
+        aiMode = 'target';
+        aiHitStack.push({r, c});
+        // push cardinal neighbours; prefer direction of prior hit if known
+        const newQ = adj(r, c).filter(a => !aiFired.has(key(a.r, a.c)));
+        // if we have 2+ hits on same ship, prioritise the axis
+        if (aiHitStack.length >= 2) {
+          const prev = aiHitStack[aiHitStack.length - 2];
+          const axis = (prev.r === r) ? 'row' : 'col';
+          const inline = newQ.filter(a => axis === 'row' ? a.r === r : a.c === c);
+          const rest   = newQ.filter(a => axis === 'row' ? a.r !== r : a.c !== c);
+          aiQueue = [...inline, ...rest];
+        } else {
+          aiQueue = newQ;
+        }
+      }
+    }
+  } else {
+    msg = 'Enemy missed. ';
+  }
+
+  renderPlayer();
+  updateFleetStatus();
+
+  if (pShips.every(s => s.sunk)) { endGame(false); return; }
+
+  playerTurn = true;
+  setStatus(msg + 'Your turn!');
+  setTurn('YOUR TURN', '#00ff41');
+  renderAI(false);
+}
+
+function key(r, c) { return r + ',' + c; }
+function adj(r, c) {
+  const out = [];
+  if (r > 0)   out.push({r:r-1, c});
+  if (r < SZ-1)out.push({r:r+1, c});
+  if (c > 0)   out.push({r, c:c-1});
+  if (c < SZ-1)out.push({r, c:c+1});
+  return out;
+}
+
+// ───────────────────────────────────────────────
+// END GAME
+// ───────────────────────────────────────────────
+function endGame(playerWon) {
+  gameOver = true; playerTurn = false;
+  renderAI(true);
+  renderPlayer();
+
+  const scr   = document.getElementById('end-screen');
+  const title = document.getElementById('end-title');
+  const sub   = document.getElementById('end-sub');
+  const stats = document.getElementById('end-stats');
+
+  if (playerWon) {
+    title.textContent = 'VICTORY';
+    title.className = 'win';
+    sub.textContent  = 'All enemy ships have been destroyed.';
+    sub.className    = 'win';
+  } else {
+    title.textContent = 'DEFEAT';
+    title.className = 'lose';
+    sub.textContent  = 'Your fleet has been annihilated.';
+    sub.className    = 'lose';
+  }
+
+  const pct = playerShots ? Math.round(playerHits / playerShots * 100) : 0;
+  const apct= aiShots     ? Math.round(aiHitsCount / aiShots * 100) : 0;
+  stats.innerHTML =
+    `Your shots: ${playerShots} &nbsp;|&nbsp; Hits: ${playerHits} &nbsp;|&nbsp; Accuracy: ${pct}%<br>` +
+    `Enemy shots: ${aiShots} &nbsp;|&nbsp; Hits: ${aiHitsCount} &nbsp;|&nbsp; Accuracy: ${apct}%`;
+
+  scr.classList.add('show');
+  setTurn('', '');
+}
+
+// ───────────────────────────────────────────────
+// PLAY AGAIN
+// ───────────────────────────────────────────────
+function resetAll() {
+  document.getElementById('end-screen').classList.remove('show');
+  document.getElementById('placement-panel').style.display = '';
+  document.getElementById('btn-area').style.display = '';
+
+  initState();
+  buildGrid('pgrid', true);
+  buildGrid('agrid', false);
+  buildPanel();
+  renderPlayer();
+  renderAI(false);
+  updateFleetStatus();
+  checkStartBtn();
+  setStatus('Place your ships on your grid below.');
+  setTurn('', '');
+}
+
+// ───────────────────────────────────────────────
+// UI HELPERS
+// ───────────────────────────────────────────────
+function setStatus(msg) {
+  document.getElementById('status-bar').textContent = msg;
+}
+function setTurn(msg, color) {
+  const el = document.getElementById('turn-indicator');
+  el.textContent = msg ? '[ ' + msg + ' ]' : '';
+  el.style.color = color || '#555';
+}
+
+// ───────────────────────────────────────────────
+// INIT
+// ───────────────────────────────────────────────
+function init() {
+  initState();
+  buildGrid('pgrid', true);
+  buildGrid('agrid', false);
+  buildPanel();
+  renderPlayer();
+  renderAI(false);
+  updateFleetStatus();
+
+  document.getElementById('btn-rand').addEventListener('click', doRandomPlayer);
+  document.getElementById('btn-reset').addEventListener('click', doResetPlayer);
+  document.getElementById('btn-start').addEventListener('click', startGame);
+  document.getElementById('btn-again').addEventListener('click', resetAll);
+}
+
+init();
+</script>
+</body>
+</html>
